@@ -39,6 +39,9 @@ YF.Net = (function () {
     };
     ws.onerror = function () {};
   };
+  Client.prototype.url = function () { return BROKERS[this.bi % BROKERS.length]; };
+  // passer au serveur suivant (utilisé si la télé n'est pas sur le même serveur)
+  Client.prototype.next = function () { if (!this.ok) return; this.bi++; try { this.ws.close(); } catch (e) {} };
   Client.prototype.later = function () {
     var self = this; this.retry = Math.min(this.retry + 1, 6);
     setTimeout(function () { self.connect(); }, 500 * this.retry);

@@ -2,10 +2,10 @@
 var YF = YF || {};
 YF.CONFIG = {
   // adresse publique de la page « manette » ouverte par le QR code
-  phoneUrl: 'https://yousfido.github.io/',
+  phoneUrl: 'https://younessmith.github.io/yousfido/',
   brokers: [
-    'wss://broker.hivemq.com:8884/mqtt',
     'wss://broker.emqx.io:8084/mqtt',
+    'wss://broker.hivemq.com:8884/mqtt',
     'wss://test.mosquitto.org:8081/mqtt'
   ]
 };
@@ -13,7 +13,9 @@ YF.CONFIG = {
   // pour les tests : ?broker=ws://... et ?phone=http://...
   try {
     var q = new URLSearchParams(location.search);
-    if (q.get('broker')) YF.CONFIG.brokers = [q.get('broker')];
+    // le QR code de la télé indique son serveur : on l'essaie en premier, les autres restent en secours
+    var b = q.get('broker');
+    if (b) YF.CONFIG.brokers = [b].concat(YF.CONFIG.brokers.filter(function (x) { return x !== b; }));
     if (q.get('phone')) YF.CONFIG.phoneUrl = q.get('phone');
   } catch (e) {}
 })();
