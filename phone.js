@@ -31,6 +31,12 @@
     });
     net.subscribe(T + 'p/' + pid); net.subscribe(T + 'all');
     setInterval(function () { send('ping'); }, 15000);
+    // si la télé ne répond pas sur ce serveur, on essaie le suivant
+    var tries = 0;
+    setInterval(function () {
+      if (V || lobby) { tries = 0; return; }
+      if (net.ok && ++tries >= 3) { tries = 0; net.next(); }
+    }, 3000);
     $('conn').hidden = false;
   }
   function send(t, extra) { var m = extra || {}; m.t = t; m.pid = pid; if (net) net.publish(T + 'tv', m); }
@@ -107,20 +113,37 @@
 
   function playersList() {
     return '<div class="liste">' + V.players.map(function (p) {
-      return '<div class="l"><img src="' + IMG + 'carte_' + p.char + '.png" alt=""><span>' + esc(p.name) + (p.pid === V.me.pid ? ' <i style="opacity:.7">(toi)</i>' : '') + '</span>' +
+      return '<div class="l"><img src="' + IMG + 'carte_' + p.char + '.png" alt=""><span>' + esc(p.name) + (p.pid === V.me.pid ? ' <i style="opacity:.7">(toi)</i>' : '') + (p.bot ? ' <i class="virt">virtuel</i>' : '') + '</span>' +
         (p.out ? '<span class="on">éliminé</span>' : '') + '</div>';
     }).join('') + '</div>';
   }
   function screenWait() {
     h('<h1 class="plaqueT">Tu es dans la partie !</h1><img class="medaillon" src="' + IMG + 'carte_' + V.me.char + '.png" alt="">' +
       '<div class="sous">Joueurs connectés (' + V.players.length + ')</div>' + playersList() +
+      botPanel() +
       '<button class="btn" id="start"' + (V.players.length < 2 ? ' disabled' : '') + '>Lancer la partie</button>' +
-      '<p class="info">' + (V.players.length < 2 ? 'Il faut au moins 2 joueurs.' : 'Quand tout le monde est prêt, lance la partie.') + '</p>' +
+      '<p class="info">' + (V.players.length < 2 ? 'Il faut au moins 2 enquêteurs : attends un autre joueur ou ajoute un enquêteur virtuel.' : 'Quand tout le monde est prêt, lance la partie.') + '</p>' +
       '<button class="btn sombre" id="chg">Changer de suspect</button>');
+    bindBots();
     $('start').onclick = function () { send('start'); };
     $('chg').onclick = function () { send('leave'); ui.char = null; V = null; render(); };
   }
 
+  function botPanel() {
+    var nb = V.players.filter(function (p) { return p.bot; }).length, lvl = V.botLevel || 'detective';
+    return '<div class="botPanel"><div class="sous" style="margin:0">Enquêteurs virtuels' + (nb ? ' (' + nb + ')' : '') + '</div>' +
+      '<p class="info" style="margin:2px 0 8px">La télé joue à leur place, sans tricher.</p>' +
+      '<div class="duo"><button class="btn petitBtn" id="bAdd"' + (V.players.length >= 6 ? ' disabled' : '') + '>+ Ajouter</button>' +
+      '<button class="btn sombre petitBtn" id="bDel"' + (nb ? '' : ' disabled') + '>− Retirer</button></div>' +
+      '<div class="duo niveaux"><button class="btn petitBtn ' + (lvl === 'novice' ? '' : 'sombre') + '" id="bNov">Novice</button>' +
+      '<button class="btn petitBtn ' + (lvl === 'detective' ? '' : 'sombre') + '" id="bDet">Détective</button></div></div>';
+  }
+  function bindBots() {
+    $('bAdd').onclick = function () { send('bot', { op: 'add' }); };
+    $('bDel').onclick = function () { send('bot', { op: 'remove' }); };
+    $('bNov').onclick = function () { send('bot', { op: 'level', level: 'novice' }); };
+    $('bDet').onclick = function () { send('bot', { op: 'level', level: 'detective' }); };
+  }
   function quick() { return '<div class="duo"><div class="carreBtn" id="qC"><span>🂠</span>Mes cartes</div><div class="carreBtn" id="qF"><span>📜</span>Ma fiche</div></div>'; }
   function bindQuick() { if ($('qC')) $('qC').onclick = modalCartes; if ($('qF')) $('qF').onclick = modalFiche; }
   function diceHtml(d, anim) { if (!d) return ''; return '<div class="des"><img class="' + (anim ? 'roll' : '') + '" src="' + IMG + 'de_' + d[0] + '.png" alt=""><img class="' + (anim ? 'roll' : '') + '" src="' + IMG + 'de_' + d[1] + '.png" alt=""></div>'; }
@@ -251,8 +274,14 @@
   function bindClose() { $('mClose').onclick = closeModal; }
 
   function modalCartes() {
-    var hand = V.me.hand || [];
-    modal('<h1 class="plaqueT">Mes cartes</h1><div class="cartesGrid">' + hand.map(function (c) { return '<img class="' + cls(c) + '" src="' + cardImg(c) + '" alt="">'; }).join('') + '</div>' +
+    var hand = V.me.hand || [], groups = [['suspect', 'Suspects'], ['arme', 'Armes'], ['piece', 'Pièces']], html = '';
+    groups.forEach(function (g) {
+      var list = hand.filter(function (c) { return YF.kind(c) === g[0]; });
+      if (!list.length) return;
+      html += '<div class="groupeT">' + g[1] + ' <span>(' + list.length + ')</span></div><div class="cartesGrid' + (g[0] === 'piece' ? ' pieces' : '') + '">' +
+        list.map(function (c) { return '<img class="' + cls(c) + '" src="' + cardImg(c) + '" alt="">'; }).join('') + '</div>';
+    });
+    modal('<h1 class="plaqueT">Mes cartes</h1><p class="info" style="margin:0">' + hand.length + ' cartes en main</p>' + html +
       '<div class="bandeau">🔒 Ne montre ton écran à personne</div>' + closeBtn(), bindClose);
   }
 
@@ -333,6 +362,8 @@
       '<h3>Le but</h3>Un meurtre a eu lieu au château de La Roche-en-Ardenne. Trouve <b>qui</b>, avec <b>quelle arme</b> et <b>dans quelle pièce</b>. Les 3 bonnes cartes sont cachées dans l\'enveloppe du crime.' +
       '<h3>À ton tour</h3>Lance les dés et déplace-toi vers une pièce. Les pièces des coins ont des <b>passages secrets</b> (Grand hall ↔ Tour du donjon, Cuisine ↔ Chapelle).' +
       '<h3>L\'hypothèse</h3>Dans une pièce, soupçonne un suspect et une arme. Le premier joueur suivant qui possède une de ces cartes doit t\'en montrer <b>une seule</b>, en secret. Coche-la dans ta fiche.' +
+      '<h3>Attention au piège</h3>Si on te montre <b>une</b> carte, seule <b>cette carte</b> est innocentée : le joueur en a peut-être d\'autres parmi les trois, il n\'en montre qu\'une. Par contre, si <b>personne</b> ne peut répondre, les cartes que tu n\'as pas en main sont dans l\'enveloppe ! Astuce : glisse dans ton hypothèse une carte que tu possèdes pour mieux cibler les autres.' +
+      '<h3>Enquêteurs virtuels</h3>Dans la salle d\'attente, ajoute des enquêteurs joués par la télé. Ils raisonnent avec une vraie fiche, ne voient pas tes cartes et peuvent gagner ! Niveau <b>Novice</b> : il lui arrive d\'accuser trop vite. Niveau <b>Détective</b> : redoutable.' +
       '<h3>L\'accusation finale</h3>Quand tu penses avoir trouvé, accuse ! Si c\'est juste, tu gagnes. Sinon, tu es éliminé, mais tu continues à montrer tes cartes aux autres.</div>' + closeBtn(), bindClose);
   }
   $('btnReglages').onclick = modalReglages;
